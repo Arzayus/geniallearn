@@ -1,0 +1,16 @@
+# Datos personales: biblioteca, transcripciones, claves (config.json), sesión y PIN
+data/
+
+# Se reinstalan: dependencias de Node, entorno de Whisper y modelos descargados
+node_modules/
+tools/whisper/
+tools/models/
+__pycache__/
+*.pyc
+
+# Configuración local del editor y del sistema
+.claude/
+.env
+*.log
+Thumbs.db
+desktop.ini
