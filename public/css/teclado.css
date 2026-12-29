@@ -1,0 +1,2 @@
+/* Tarjetas de la biblioteca: foco visible al moverse con el teclado. */
+[data-href]:focus-visible { outline: 3px solid #8b7cf6; outline-offset: 3px; }

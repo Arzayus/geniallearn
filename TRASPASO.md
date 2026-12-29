@@ -21,7 +21,17 @@
 
 **Comprobado** en una copia de los datos: 11 páginas a 375 px sin desbordes ni errores de consola; 29 pruebas. **Sin probar**: Whisper completo, Gemini, descargas y mover entre discos.
 
-**Pendiente**: dividir `main.js` y `styles.css` (mejor después de un commit, para poder volver atrás); cola común de trabajos. En `data/embeddings` hay 420 archivos de videos que ya no existen: no se usan, se pueden borrar con permiso del usuario.
+**División de archivos (hecha)**: `main.js` quedó en 11 módulos y `styles.css` en 12 archivos en `public/css/`. Nada cambió a la vista: los estilos, sumados en orden, son idénticos byte a byte. (Después se corrigió el modo oscuro.)
+- Los `<link>` de `index.html` van en ese orden a propósito: cada archivo puede corregir a los anteriores.
+- Los módulos registran sus eventos en funciones `mount…()` que `main.js` llama en orden. No registrar eventos sueltos al cargar un módulo: hay importaciones circulares.
+
+**Modo oscuro**: una regla para oscuro va siempre dos veces, en `:root[data-theme="dark"]` (elegido a mano) y en `@media (prefers-color-scheme: dark)` con `:root:not([data-theme="light"])` (automático). Se corrigieron las que solo tenían la primera.
+
+**Pedido por el usuario el 29-dic-2026 (siguiente paso)**: guardar enlaces desde el celular, estando en Instagram, directo a Guardados (Compartir → Genial Learn) en vez de guardarlos allá. Usa Android y guarda también fuera de casa; no necesita verlos al momento, así que basta una lista de espera en internet que el PC recoja al abrir el programa.
+
+**Pedido por el usuario el 29-dic-2026**: pestaña nueva tipo "cursitos" con los videos cortos de Guardados (reels de Instagram y Facebook, shorts de YouTube), agrupados por tema fino según lo que dicen (transcripción), no solo por la etiqueta. Ejemplos suyos: organizar fotos (PC, celular, Drive), gimnasio, productividad. Debe recordarle lo que tiene pendiente y hace tiempo no revisa.
+
+**Pendiente**: cola común de trabajos. En `data/embeddings` hay 420 archivos de videos que ya no existen: no se usan, se pueden borrar con permiso del usuario.
 
 ---
 
@@ -42,7 +52,7 @@
 
 **Sin probar en el PC del usuario**: descargas con nombres con tildes o emojis (se fuerza UTF-8 en Python), Whisper y Gemini reales.
 
-**Sigue pendiente**: dividir `main.js` y `styles.css`; cola común de trabajos.
+**Sigue pendiente**: cola común de trabajos.
 
 **Copia del código anterior**: `data/respaldos/codigo-antes-2026-12-22.zip`.
 
@@ -96,7 +106,7 @@ Organizador **local**, visual y minimalista de cursos, tutoriales y videos (YouT
 | `tools/ytdl.py` | Envoltorio de yt-dlp para descargar videos |
 
 **Cliente**: módulos ES sin framework en `public/js/`:
-`main.js` (arranque, acciones `data-action`, ~1520 líneas), `views.js` (vistas por ruta hash; cada una devuelve `{title, crumbs, html}`), `store.js` (estado, guardado con `rev`, `api()`), `ui.js` (`openModal`, `toast`, `confirmModal`), `util.js` (iconos SVG, `esc`, colores), `features.js`, `geni.js`, `studio.js`, `saved.js`, `merge.js` (combina ediciones simultáneas). Estilos en `public/styles.css` (~1870 líneas, se fue agregando al final).
+`main.js` (arranque), `nucleo.js` (rutas, `render`, `save`), `acciones.js` (botones `data-action`), `eventos.js` (clics, teclado, pegar), `arrastrar.js`, `pasos.js` (paso a paso), `formularios.js` (áreas, cursos, recursos, mover), `reproductor.js`, `transcripcion.js`, `carpetas.js`, `apariencia.js`, `views.js` (vistas por ruta hash; cada una devuelve `{title, crumbs, html}`), `store.js` (estado, guardado con `rev`, `api()`), `ui.js` (`openModal`, `toast`, `confirmModal`), `util.js` (iconos SVG, `esc`, colores), `features.js`, `geni.js`, `studio.js`, `saved.js`, `merge.js` (combina ediciones simultáneas). Estilos en `public/css/` (12 archivos; el orden de carga importa).
 
 **Datos** (`data/`): `data.json`/`lib-*.json` biblioteca · `config.json` claves API, cookie openradio, hash del PIN, carpeta de descargas · `saved/<lib>.json` Guardados · `thumbs/`, `images/`, `transcripts/`, `embeddings/`, `geni/`, `studio/`, `backups/`, `respaldos/`.
 
@@ -148,8 +158,7 @@ Organizador **local**, visual y minimalista de cursos, tutoriales y videos (YouT
 
 ## 7. Estado de git
 
-- Un solo commit en GitHub (`08b4ec8`, la versión inicial).
-- **Sin subir**: todo lo de Guardados, fechas, temas propios, descargas y la paginación (`saved.js`, `public/js/saved.js`, `tools/ytdl.py`, `storage.js`, `texto.js`, `public/js/merge.js`, `test/`, cambios en `server.js`, `geni.js`, `main.js`, `store.js`, `util.js`, `views.js`, `styles.css`). Preguntar al usuario antes de hacer commit/push.
+- Guardados y las correcciones del 22 y 29-dic se subieron en `e4f78ec`. Preguntar al usuario antes de hacer commit/push.
 
 ---
 
@@ -176,7 +185,7 @@ Organizador **local**, visual y minimalista de cursos, tutoriales y videos (YouT
 ## 9. Sugerencias de mejora para el nuevo modelo (prioridad aproximada)
 
 1. **Pruebas automáticas**: hechas para importadores, datos y rutas (`test/`). Falta cubrir la interfaz.
-2. **Ordenar el código**: `main.js` (~1520 líneas) y `styles.css` (bloques añadidos al final, con reglas que se pisan, p. ej. el grid móvil). Separar por módulos/vistas y unificar variables CSS.
+2. **Ordenar el código**: archivos ya divididos. Falta unir las reglas de estilo que se pisan (p. ej. "Agregar enlace" en `video.css`) y unificar variables CSS.
 3. **Robustez del servidor**: cola de trabajos común (metadatos, transcripción, descargas) con estado visible; límites de tamaño y validación de entradas; manejo de errores uniforme.
 4. **Rendimiento**: índices en memoria para búsquedas por URL y texto; render incremental en vistas grandes.
 5. **Seguridad**: revisar que ninguna ruta de edición quede fuera de `canEdit`; la ruta `reveal` abre el Explorador (solo debe funcionar en el PC); el PIN viaja en cabecera sin HTTPS (aceptable en LAN, documentarlo).

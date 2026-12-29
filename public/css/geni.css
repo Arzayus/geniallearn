@@ -1,0 +1,161 @@
+/* =====================================================================
+   Geni: mascota, botón flotante, panel de chat
+   ===================================================================== */
+
+.geni-m { width: 40px; height: 40px; flex: none; overflow: visible; }
+.geni-m.big { width: 72px; height: 72px; }
+.geni-m.inline { width: 26px; height: 26px; vertical-align: -6px; margin-right: 4px; }
+.gm-float { animation: gm-float 3.2s ease-in-out infinite; transform-origin: center; }
+.gm-eye { transform-box: fill-box; transform-origin: center; animation: gm-blink 4.6s infinite; }
+.gm-orb { transform-box: fill-box; transform-origin: center; }
+.gm-mouth { transform-box: fill-box; transform-origin: center; }
+@keyframes gm-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes gm-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.12); } }
+/* Pensando: ojos arriba, antena que late */
+.geni-m.thinking .gm-eyes { transform: translateY(-3px); transition: transform 0.2s; }
+.geni-m.thinking .gm-orb { animation: gm-pulse 0.9s ease-in-out infinite; }
+.geni-m.thinking .gm-mouth { transform: scaleX(0.5); }
+@keyframes gm-pulse { 0%, 100% { transform: scale(1); fill: #b7aaf7; } 50% { transform: scale(1.35); fill: #d4f36b; } }
+
+.geni-fab {
+  position: fixed; right: 22px; bottom: 22px; z-index: 45; width: 64px; height: 64px; border-radius: 22px;
+  display: grid; place-items: center; background: var(--side-bg); box-shadow: 0 10px 30px rgba(20, 18, 40, 0.3);
+  transition: transform 0.15s;
+}
+.geni-fab:hover { transform: translateY(-3px) scale(1.03); }
+.geni-fab .geni-m { width: 46px; height: 46px; }
+.geni-fab-tip { position: absolute; right: 74px; white-space: nowrap; font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-radius: 10px; background: var(--side-bg); color: #fff; opacity: 0; pointer-events: none; transform: translateX(6px); transition: 0.15s; }
+.geni-fab:hover .geni-fab-tip { opacity: 1; transform: none; }
+body.geni-open .geni-fab { display: none; }
+
+.geni-panel {
+  position: fixed; top: 14px; right: 14px; bottom: 14px; width: min(430px, calc(100vw - 28px)); z-index: 46;
+  display: none; flex-direction: column; border-radius: 26px; background: var(--panel); box-shadow: 0 20px 60px rgba(20, 18, 40, 0.28); overflow: hidden;
+}
+body.geni-open .geni-panel { display: flex; animation: pop 0.16s ease-out; }
+body.geni-open .main { margin-right: min(444px, 0px); }
+.geni-head { display: flex; align-items: center; gap: 6px; padding: 14px 14px 12px 16px; background: var(--side-bg); color: #fff; }
+.geni-head .btn-icon { color: #c8c6d6; }
+.geni-head .btn-icon:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.geni-head .grow { flex: 1; }
+.geni-id { display: flex; align-items: center; gap: 10px; }
+.geni-id strong { font: 700 16px var(--font-head); display: block; }
+.geni-id small { font-size: 11.5px; color: #9a97ad; }
+.geni-ctx:empty { display: none; }
+.geni-ctx { padding: 10px 14px 0; }
+.geni-ctx-chip { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 7px 10px; border-radius: 12px; background: var(--bg); color: var(--text-2); cursor: pointer; }
+.geni-ctx-chip strong { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geni-ctx-chip:not(.on) { opacity: 0.6; }
+.geni-msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.geni-hello { margin: auto 0; text-align: center; padding: 10px; }
+.geni-hello h3 { font: 700 20px var(--font-head); margin: 10px 0 6px; }
+.geni-hello p { color: var(--text-2); font-size: 13.5px; margin: 0 0 16px; }
+.geni-sugs { display: grid; gap: 6px; }
+.geni-sugs button { text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--bg); font-size: 13.5px; }
+.geni-sugs button:hover { background: color-mix(in srgb, var(--lav) 30%, var(--bg)); }
+.gm-row { display: flex; gap: 8px; }
+.gm-row.user { justify-content: flex-end; }
+.gm-row.user .gm-bubble { background: var(--lav); color: var(--lav-ink); border-bottom-right-radius: 6px; max-width: 85%; }
+.gm-avatar .geni-m { width: 32px; height: 32px; }
+.gm-body { min-width: 0; flex: 1; display: grid; gap: 8px; }
+.gm-bubble { padding: 10px 13px; border-radius: 16px; background: var(--bg); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.gm-row.geni .gm-bubble { border-top-left-radius: 6px; }
+.gm-bubble.md p { margin: 0 0 8px; }
+.gm-bubble.md > :last-child { margin-bottom: 0; }
+.gm-wait { display: inline-flex; gap: 5px; padding: 14px; width: max-content; }
+.gm-wait span { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); animation: gm-dot 1s infinite; }
+.gm-wait span:nth-child(2) { animation-delay: 0.15s; }
+.gm-wait span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes gm-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+.gm-error { font-size: 13px; color: var(--danger); display: flex; gap: 6px; align-items: center; }
+.gm-error .i { width: 14px; height: 14px; }
+.cite { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; margin: 0 1px; border-radius: 6px; background: var(--lime); color: var(--lime-ink) !important; font-size: 11px; font-weight: 700; text-decoration: none !important; vertical-align: 1px; }
+.cite:hover { background: var(--ink); color: var(--panel) !important; }
+
+.gs-list { display: grid; gap: 6px; }
+.gs { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.gs:hover { border-color: var(--line-2); }
+.gs .mini { position: relative; width: 70px; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: var(--panel-2); flex: none; }
+.gs .mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gs .mini .ph .i { width: 14px; height: 14px; }
+.gs .txt { display: grid; min-width: 0; }
+.gs .t { font: 600 12.5px/1.3 var(--font-head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs .s { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geni-input { display: flex; gap: 8px; align-items: flex-end; padding: 12px; border-top: 1px solid var(--line); }
+.geni-input textarea { flex: 1; resize: none; border: 0; outline: none; border-radius: 14px; background: var(--bg); padding: 11px 13px; font-size: 14px; line-height: 1.45; max-height: 160px; }
+.geni-send { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--lime); color: var(--lime-ink); flex: none; }
+.geni-send:hover { filter: brightness(0.95); }
+.geni-hist { display: grid; gap: 4px; }
+.gh-row { display: flex; align-items: center; gap: 4px; }
+.gh-open { flex: 1; min-width: 0; text-align: left; padding: 10px 12px; border-radius: 12px; display: grid; }
+.gh-open:hover { background: var(--bg); }
+.gh-open .t { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-open .s { font-size: 11.5px; color: var(--text-3); }
+
+/* Geni en la página del video */
+.geni-box { background: var(--side-bg); color: #fff; }
+.geni-box > header h3 { color: #fff; display: flex; align-items: center; gap: 7px; }
+.geni-box > header h3 .i { color: var(--lime); }
+.geni-box .link-btn { color: #c8c6d6; }
+.geni-box .link-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.geni-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.geni-actions button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); color: #e7e5f0; font-size: 12.5px; font-weight: 600; text-align: left; line-height: 1.25; }
+.geni-actions button:hover { background: rgba(212, 243, 107, 0.16); color: #fff; }
+.geni-actions button .i { width: 18px; height: 18px; color: var(--lime); }
+
+/* Geni en el buscador de Inicio */
+.geni-inline-slot { flex: none !important; margin-bottom: 14px; max-height: 55vh; overflow-y: auto; border-radius: var(--radius); }
+.gi-ask { width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-radius: var(--radius); background: var(--side-bg); color: #fff; text-align: left; box-shadow: var(--shadow); }
+.gi-ask:hover { filter: brightness(1.08); }
+.gi-ask span { flex: 1; display: grid; min-width: 0; }
+.gi-ask strong { font: 700 15px var(--font-head); }
+.gi-ask small { color: #9a97ad; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gi-ask > .i { color: var(--lime); }
+.gi-card { padding: 16px 18px; border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); display: grid; gap: 12px; border-left: 4px solid var(--lime); }
+.gi-head { display: flex; align-items: center; gap: 10px; }
+.gi-head strong { font: 700 15px var(--font-head); display: block; }
+.gi-head small { font-size: 11.5px; color: var(--text-3); }
+.gi-head .grow { flex: 1; }
+.gi-text { font-size: 14.5px; line-height: 1.6; }
+.gi-card .gs-list { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+
+/* Ventanas de tareas de Geni */
+.modal.geni-task { width: min(720px, 100%); }
+.gt-wait { text-align: center; padding: 30px 10px; color: var(--text-2); }
+.gt-wait p { margin: 12px 0 4px; font-weight: 600; color: var(--text); }
+.gt-sec { margin-bottom: 18px; }
+.gt-sec h3 { font: 650 15px var(--font-head); margin-bottom: 8px; }
+.gt-sec h3 .muted { color: var(--text-3); font-weight: 500; font-size: 12.5px; }
+.gt-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.gt-sec-head h3 { margin: 0; flex: 1; }
+.gt-box { padding: 12px 14px; border-radius: 14px; background: var(--bg); font-size: 14px; }
+.gt-steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.gt-steps.sub { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.gt-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.gt-tags .tchip { font-size: 13.5px; padding: 6px 12px; }
+.gt-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.gt-row:hover { background: var(--bg); }
+.gt-row input { margin-top: 3px; }
+.gt-row .txt { display: grid; min-width: 0; }
+.gt-row .t { font-weight: 600; font-size: 13.5px; }
+.gt-row .s { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go-list { display: grid; gap: 6px; }
+.go-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 230px; gap: 12px; align-items: center; padding: 6px; border-radius: 12px; background: var(--bg); }
+.go-row .mini { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--panel-2); }
+.go-row .mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.go-row .txt { display: grid; min-width: 0; }
+.go-row .t { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go-row .s { font-size: 11.5px; color: var(--text-3); }
+.go-row .select { font-size: 12.5px; padding: 6px 8px; background: var(--panel); }
+
+/* Ajustes de Geni */
+.gs-provs { flex-wrap: wrap; }
+.gs-box { margin-top: 14px; padding: 16px; border-radius: 16px; background: var(--bg); }
+.gs-ok { margin-left: 6px; font-size: 11px; padding: 1px 7px; border-radius: 6px; background: var(--lime); color: var(--lime-ink); }
+@media (max-width: 860px) {
+  .geni-panel { top: 0; right: 0; bottom: 0; width: 100vw; border-radius: 0; }
+  .geni-actions { grid-template-columns: 1fr; }
+  .go-row { grid-template-columns: 64px minmax(0, 1fr); }
+  .go-row .select { grid-column: 1 / -1; }
+}
+

@@ -1,0 +1,58 @@
+/* ---------- Móvil: una sola columna (la barra lateral es un cajón) ---------- */
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .main, .view, .home, .dash-top, .dash-grid { min-width: 0; }
+  .dash-top { grid-template-columns: minmax(0, 1fr); }
+  .stat-grid, .course-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .stat-grid .stat { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px; min-height: 0; }
+  .stat-grid .stat .ic { grid-row: 1 / 3; position: static; width: 42px; height: 42px; border-radius: 13px; }
+  .stat-grid .stat b { font-size: 24px; line-height: 1.05; align-self: end; }
+  .stat-grid .stat > span:last-child { font-size: 12.5px; line-height: 1.25; align-self: start; overflow-wrap: anywhere; }
+  .stat { min-width: 0; }
+}
+@media (max-width: 600px) {
+  .sq-row { flex-direction: column; }
+  .sq { width: 100%; height: auto; }
+}
+.ro-chip { white-space: nowrap; flex: none; }
+@media (max-width: 600px) {
+  .ro-chip .ro-l { display: none; }
+  /* En el teléfono la ruta muestra solo dónde estás. */
+  .crumbs > *:not(:last-child) { display: none; }
+  .crumbs > :last-child { color: var(--text); font-weight: 600; }
+}
+.job-chip { white-space: nowrap; }
+@media (max-width: 600px) { .job-chip .jl { display: none; } }
+
+/* ---------- Temas en la barra lateral: dos filas en movimiento ---------- */
+.side-head .side-more { margin-left: auto; width: auto; height: auto; padding: 2px 8px; border-radius: 8px; font-size: 10.5px; letter-spacing: 0; text-transform: none; color: var(--side-text); opacity: 0.75; }
+.side-head .side-more:hover { opacity: 1; background: var(--side-2); }
+.tag-ticker { display: grid; gap: 6px; padding: 2px 0 4px; mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+.tk-row { overflow: hidden; }
+.tk-track { display: flex; gap: 6px; width: max-content; animation: tk-move var(--dur, 30s) linear infinite; }
+.tk-track.rev { animation-direction: reverse; }
+.tk-copy { display: contents; }
+.tag-ticker:hover .tk-track { animation-play-state: paused; }
+.tag-ticker a, .tk-static a { flex: none; font-size: 12px; padding: 3px 9px; border-radius: 20px; background: var(--side-2); color: var(--side-text); white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.tag-ticker a:hover, .tag-ticker a.on, .tk-static a:hover, .tk-static a.on { background: var(--lav); color: var(--lav-ink); }
+.tk-static { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
+@keyframes tk-move { from { transform: translateX(0); } to { transform: translateX(calc(-50% - 3px)); } }
+@media (prefers-reduced-motion: reduce) {
+  .tk-track { animation: none; }
+  .tk-row { overflow-x: auto; scrollbar-width: none; }
+}
+/* Cajas de números compactas también en pantallas medianas (número arriba, texto abajo). */
+@media (max-width: 1400px) {
+  .stat-grid .stat { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px; align-items: center; min-width: 0; }
+  .stat-grid .stat .ic { grid-row: 1 / 3; position: static; }
+  .stat-grid .stat b { line-height: 1.05; align-self: end; }
+  .stat-grid .stat > span:last-child { line-height: 1.25; align-self: start; overflow-wrap: anywhere; }
+}
+/* Color libre: un círculo arcoíris; el selector del sistema queda invisible encima. */
+.swatches .sw-custom { position: relative; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; background: conic-gradient(#f26d5b, #f5c542, #84cc16, #22b8cf, #6366f1, #e86bb8, #f26d5b); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.swatches .sw-custom::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--sw); }
+.swatches .sw-custom.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--sw); }
+.swatches .sw-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+
