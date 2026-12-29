@@ -56,16 +56,27 @@ export function openModal({ title = '', body = '', wide = false, cls = '', foote
       openModals.splice(openModals.indexOf(m), 1);
       onClose?.();
       prevFocus?.focus?.({ preventScroll: true });
+      document.dispatchEvent(new Event('gl-modal-closed'));
     },
   };
   openModals.push(m);
+  // Tab se queda dentro de la ventana.
+  back.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return;
+    const f = [...m.el.querySelectorAll('a[href], button, input, select, textarea, iframe, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    const edge = e.shiftKey ? f[0] : f.at(-1);
+    if (document.activeElement !== edge) return;
+    e.preventDefault();
+    (e.shiftKey ? f.at(-1) : f[0]).focus();
+  });
   back.addEventListener('mousedown', (e) => {
     if (e.target === back) m.close();
   });
   back.addEventListener('click', (e) => {
     if (e.target.closest('[data-close]')) m.close();
   });
-  setTimeout(() => m.el.querySelector('[autofocus], input:not([type=hidden]):not([type=checkbox]), textarea, select')?.focus(), 30);
+  setTimeout(() => m.el.querySelector('[autofocus], input:not([type=hidden]):not([type=checkbox]), textarea, select')?.focus({ preventScroll: true }), 30);
   return m;
 }
 

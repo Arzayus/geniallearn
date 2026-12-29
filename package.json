@@ -3,6 +3,10 @@
   "private": true,
   "description": "Organizador local de cursos y tutoriales",
   "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0"
   }

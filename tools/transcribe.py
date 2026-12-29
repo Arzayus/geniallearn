@@ -6,6 +6,7 @@ Imprime "PROGRESS 0.42" mientras avanza para que el servidor muestre el avance.
 import json
 import os
 import sys
+import threading
 import time
 import glob
 
@@ -60,7 +61,21 @@ def load_model():
         return WhisperModel(MODEL, device="cpu", compute_type="int8", local_files_only=True), "cpu"
 
 
+def watch_parent():
+    """Si Genial Learn se cierra, su tubería se corta: se termina aquí para no dejar la tarjeta gráfica ocupada."""
+
+    def wait():
+        try:
+            sys.stdin.buffer.read()
+        finally:
+            os._exit(3)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main():
+    if os.environ.get("GL_WATCH_PARENT"):
+        watch_parent()
     src, out = sys.argv[1], sys.argv[2]
     lang = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "auto" else None
     add_cuda_dlls()

@@ -1,6 +1,7 @@
 // Vistas: cada una devuelve { title, crumbs, html }.
 import { esc, icon, fmtDur, fmtTime, fmtDate, relDate, md, hostOf, linkKind, isVideoUrl, youtubeId, extractUrls, urlKey, LS, RES_CATS, resCat, catInfo, embedUrl } from './util.js';
 import * as S from './store.js';
+import { savedCount } from './saved.js';
 
 export const ui = {
   expanded: new Set(LS.get('gl-expanded', [])),
@@ -68,7 +69,7 @@ function footBits(v) {
 export function videoCard(v, o = {}) {
   const c = S.course(v.courseId);
   const meta = [v.channel, o.showCourse && c ? c.name : v.platform].filter(Boolean).join(' · ');
-  return `<article class="vcard ${v.watchedAt ? 'seen' : ''}" data-href="#/item/${v.id}" ${edit() ? 'draggable="true"' : ''} data-drag="video" data-id="${v.id}">
+  return `<article class="vcard ${v.watchedAt ? 'seen' : ''}" data-href="#/item/${v.id}" tabindex="0" role="link" ${edit() ? 'draggable="true"' : ''} data-drag="video" data-id="${v.id}">
     <div class="thumb">${mini(v)}${seenBadge(v)}
       ${o.index != null ? `<span class="idx">${o.index}</span>` : ''}
       ${v.duration ? `<span class="dur">${fmtDur(v.duration)}</span>` : ''}
@@ -83,7 +84,7 @@ export function videoCard(v, o = {}) {
 }
 
 function videoRow(v, index) {
-  return `<div class="vrow ${v.watchedAt ? 'seen' : ''}" data-href="#/item/${v.id}" ${edit() ? 'draggable="true"' : ''} data-drag="video" data-id="${v.id}">
+  return `<div class="vrow ${v.watchedAt ? 'seen' : ''}" data-href="#/item/${v.id}" tabindex="0" role="link" ${edit() ? 'draggable="true"' : ''} data-drag="video" data-id="${v.id}">
     <span class="num">${index}</span>
     <div class="mini">${mini(v)}</div>
     <div class="txt"><div class="t">${v.watchedAt ? icon('check', 'seen-i') : ''}${esc(v.title || v.url)}</div>
@@ -94,7 +95,7 @@ function videoRow(v, index) {
 
 export function pageRow(v, o = {}) {
   const k = linkKind(v.url);
-  return `<div class="prow" data-href="#/item/${v.id}" ${edit() ? 'draggable="true"' : ''} data-drag="page" data-id="${v.id}">
+  return `<div class="prow" data-href="#/item/${v.id}" tabindex="0" role="link" ${edit() ? 'draggable="true"' : ''} data-drag="page" data-id="${v.id}">
     <span class="picon k-${k.k}">${icon(k.icon)}${v.thumbnail ? img(v) : ''}</span>
     <div class="txt"><div class="t">${esc(v.title || hostOf(v.url))}</div>
       <div class="s">${esc(hostOf(v.url))}${v.resources.length ? ` · ${plural(v.resources.length, 'recurso', 'recursos')}` : ''}</div>
@@ -178,6 +179,7 @@ export function sidebarHtml(r) {
     <a class="nav-item ${on(r.view === 'inbox')}" href="#/inbox" data-drop="inbox">${icon('inbox')} Sin organizar <span class="count ${inboxN ? 'hot' : ''}">${inboxN || ''}</span></a>
     <a class="nav-item ${on(r.view === 'favorites')}" href="#/favorites">${icon('star')} Favoritos</a>
     <a class="nav-item ${on(r.view === 'recent')}" href="#/recent">${icon('clock')} Recientes</a>
+    <a class="nav-item ${on(r.view === 'saved')}" href="#/saved">${icon('bookmark')} Guardados <span class="count">${savedCount() || ''}</span></a>
     <a class="nav-item ${on(r.view === 'resources')}" href="#/resources">${icon('link')} Recursos</a>
     <div class="side-head">Áreas <button class="edit-only" data-action="new-area" title="Nueva área">${icon('plus')}</button></div>
     ${areas}

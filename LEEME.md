@@ -28,7 +28,7 @@ Mismo WiFi, abre la direccion que aparece en Ajustes > Abrir desde el celular. S
 Todo vive en la carpeta `data/`:
 - `data.json` (biblioteca principal) y `lib-*.json` (las demas)
 - `images/` capturas, `thumbs/` miniaturas
-- `backups/` copia automatica cada vez que abres el programa (las ultimas 10 por biblioteca)
+- `backups/` copia automatica cada vez que abres el programa y antes de borrar mucho (un area, un curso, 5 videos o mas, o reemplazar todo). Se guardan las ultimas 10 por biblioteca
 
 Para respaldar o pasar a otro PC basta con copiar la carpeta completa del programa. Requiere Node.js.
 
@@ -40,5 +40,16 @@ Para respaldar o pasar a otro PC basta con copiar la carpeta completa del progra
 - Whisper vive en `tools/whisper` (unos 2,5 GB). El modelo esta en la cache de HuggingFace de tu usuario. Si copias el programa a otro PC, `tools/whisper` se puede volver a instalar.
 - Nota tecnica: Windows (Control inteligente de aplicaciones) bloquea la libreria cuBLAS del entorno, por eso se usa la que trae la app ASUS AICreator. Si no esta, se transcribe con el procesador (mas lento). Se puede indicar otra carpeta con la variable `GL_CUDA_DIR`.
 
-## Proxima fase
-Asistente: "vi un video donde explicaba como hacer una referencia de personaje" con busqueda por significado y respuestas con Claude, Gemini u otro proveedor.
+## Guardados
+- **Importar**: el chat de WhatsApp contigo mismo (Exportar chat > Sin archivos) o los Guardados de Instagram (.zip, .json o .html). No se duplica nada si importas otra vez.
+- **Temas**: son solo de Guardados, no cambian tus areas. **Clasificar con Geni** trabaja sobre lo que estas viendo: usa los filtros para hacerlo por partes. Antes de empezar dice cuantas consultas gastara, muestra el avance y se puede detener.
+- **Descargar video**: queda en `Videos guardados\<Tema>`. Si cambias el tema, el archivo se mueve solo. YouTube suele pedir sesion y no deja descargar.
+
+## Si algo falla
+- **Se cerro el programa mientras editabas**: no cierres la pestana; al abrirlo de nuevo, los cambios se guardan solos.
+- **Editaste en el PC y en el celular a la vez**: se combinan los dos cambios.
+- **Un archivo de datos se dano**: se recupera la ultima copia de `data/backups` y el danado queda en `data/` con `danado` en el nombre. Tambien hay copias de Guardados.
+- El PIN del celular viaja por tu WiFi sin cifrar: usalo solo en redes de confianza.
+
+## Pruebas (para programar)
+`npm test` revisa importadores, datos y rutas en una carpeta temporal. No toca tu biblioteca ni gasta cuota de IA.

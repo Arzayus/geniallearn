@@ -5,6 +5,7 @@ import { toast, copyText, openModal, confirmModal, formModal, openMenu, lightbox
 import { views, ui, sidebarHtml, topbarHtml, kindOf, courseView, descLinks, stepLevel, stepText } from './views.js';
 import * as F from './features.js';
 import { mountGeni, setGeniApp, geniRouteChanged, mountGeniSettings, runTask, organizeInbox, openGeni } from './geni.js';
+import { savedView, setSavedApp, mountSaved, savedRouteChanged } from './saved.js';
 import { mountStudio, setStudioApp, toggleStudio, usePrompt, studioRouteChanged, mountStudioSettings } from './studio.js';
 
 // ---------- Rutas ----------
@@ -58,6 +59,7 @@ function render() {
   if (r.view === 'home') F.mountHome();
   geniRouteChanged();
   studioRouteChanged();
+  savedRouteChanged(r.view);
   if (r.view === 'settings') {
     mountGeniSettings($('#geni-settings'));
     mountStudioSettings($('#studio-settings'));
@@ -100,12 +102,14 @@ function softRender() {
   }
   render();
 }
-document.addEventListener('focusout', () => {
-  if (pendingRender) {
-    pendingRender = false;
-    setTimeout(softRender, 50);
-  }
-});
+const flushRender = () => {
+  if (!pendingRender) return;
+  pendingRender = false;
+  setTimeout(softRender, 50);
+};
+document.addEventListener('focusout', flushRender);
+// Lo que llegó mientras había una ventana abierta se muestra al cerrarla.
+document.addEventListener('gl-modal-closed', flushRender);
 
 function handleAddRoute(r) {
   const u = r.query.get('u') || '';
@@ -220,7 +224,7 @@ async function scanAll(manual = false) {
         if (known.has(keyOf(f.path))) continue;
         known.add(keyOf(f.path));
         added++;
-        const c = f.folder && S.db().courses.find((x) => norm(x.name) === norm(f.folder));
+        const c = f.folder && S.allCourses().find((x) => norm(x.name) === norm(f.folder));
         S.addVideo({
           url: 'file:///' + f.path.split(String.fromCharCode(92)).join('/'),
           localPath: f.path,
@@ -394,7 +398,7 @@ async function areaForm(a) {
 }
 
 async function deleteArea(a) {
-  const cs = S.courses(a.id);
+  const cs = S.allCourses().filter((c) => c.areaId === a.id);
   const others = S.areas().filter((x) => x.id !== a.id);
   if (cs.length && others.length) {
     const data = await formModal({
@@ -403,10 +407,11 @@ async function deleteArea(a) {
       fields: [{ name: 'to', label: `Tiene ${cs.length} curso(s). ¿Qué hago con ellos?`, type: 'select', value: others[0].id, options: [...others.map((o) => ({ value: o.id, label: 'Moverlos a ' + o.name })), { value: '__drop', label: 'Eliminarlos también, con sus videos' }] }],
     });
     if (!data) return;
-    if (data.to === '__drop') cs.forEach((c) => S.dropCourse(c.id));
-    else cs.forEach((c) => (c.areaId = data.to));
-  } else if (!(await confirmModal(`Se eliminará el área <strong>${esc(a.name)}</strong>.`))) return;
-  S.db().areas = S.db().areas.filter((x) => x.id !== a.id);
+    S.dropArea(a.id, data.to === '__drop' ? null : data.to);
+  } else {
+    if (!(await confirmModal(`Se eliminará el área <strong>${esc(a.name)}</strong>${cs.length ? ` con sus ${cs.length} curso(s) y todos sus videos` : ''}.`))) return;
+    S.dropArea(a.id);
+  }
   S.commit();
   go('#/library');
   render();
@@ -434,14 +439,13 @@ async function courseForm(c, areaId) {
   }
 }
 
-async function resourceForm(v, r) {
-  const type = r?.type || 'link';
+async function resourceForm(v, r, type = r?.type || 'link') {
   const isFile = type === 'file';
   const data = await formModal({
     title: r ? 'Editar recurso' : isFile ? 'Archivo o carpeta de tu PC' : 'Agregar enlace',
     fields: isFile
       ? [
-          { name: 'path', label: 'Ruta', value: r?.path || '', required: true, autofocus: true, placeholder: 'D:\Proyectos\motion\escena.aep', hint: 'En el Explorador: Shift + clic derecho en el archivo > "Copiar como ruta", y pégala aquí.' },
+          { name: 'path', label: 'Ruta', value: r?.path || '', required: true, autofocus: true, placeholder: 'D:\\Proyectos\\motion\\escena.aep', hint: 'En el Explorador: Shift + clic derecho en el archivo > "Copiar como ruta", y pégala aquí.' },
           { name: 'title', label: 'Nombre (opcional)', value: r?.title || '' },
           { name: 'cat', label: 'Categoría', type: 'select', value: r?.cat || 'doc', options: RES_CATS.map((c) => ({ value: c.k, label: c.label })) },
         ]
@@ -574,8 +578,8 @@ const A = {
         icon: 'trash',
         danger: true,
         run: async () => {
-          const n = S.videos(c.id).length;
-          if (!(await confirmModal(`Se eliminará <strong>${esc(c.name)}</strong>${n ? ` y sus ${n} elementos` : ''}. Queda una copia en data/backups al reiniciar el programa.`))) return;
+          const n = S.allVideos().filter((v) => v.courseId === c.id).length; // también los locales ocultos
+          if (!(await confirmModal(`Se eliminará <strong>${esc(c.name)}</strong>${n ? ` y sus ${n} elementos` : ''}. Antes se guarda una copia en data/backups.`))) return;
           const areaId = c.areaId;
           S.dropCourse(c.id);
           S.commit();
@@ -798,6 +802,7 @@ const A = {
     const d = await formModal({ title: 'Renombrar tema', fields: [{ name: 'name', label: 'Nuevo nombre', value: old, required: true, autofocus: true }] });
     if (!d) return;
     const name = F.cleanTag(d.name);
+    if (!name) return toast('Escribe un nombre con letras o números.', 'error');
     for (const v of S.allVideos()) if (v.tags.includes(old)) v.tags = [...new Set(v.tags.map((t) => (t === old ? name : t)))];
     S.commit();
     go('#/tag/' + encodeURIComponent(name));
@@ -888,7 +893,7 @@ const A = {
     const v = curItem();
     openMenu(el, [
       { label: 'Enlace (GitHub, Drive, Notion...)', icon: 'link', run: () => resourceForm(v, null) },
-      { label: 'Archivo o carpeta de este PC', icon: 'folder', run: () => resourceForm(v, { type: 'file', path: '', __new: true }) },
+      { label: 'Archivo o carpeta de este PC', icon: 'folder', run: () => resourceForm(v, null, 'file') },
     ]);
   },
   'add-image': async () => {
@@ -1067,7 +1072,8 @@ document.addEventListener('click', (e) => {
     if (fn) {
       if (el.tagName === 'BUTTON' || el.closest('[data-href]')) e.stopPropagation();
       if (el.tagName === 'BUTTON') e.preventDefault();
-      fn(el, e);
+      // Un fallo (sin conexión, sin permiso) se muestra en vez de quedarse callado.
+      Promise.resolve(fn(el, e)).catch((err) => toast(err.message, 'error'));
       return;
     }
   }
@@ -1133,6 +1139,11 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (el.classList?.contains('step-in') && stepKey(el, e)) return;
+  // Las tarjetas también se abren con el teclado.
+  if (e.key === 'Enter' && el.matches?.('[data-href]')) {
+    e.preventDefault();
+    return go(el.dataset.href);
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (!anyModalOpen()) F.openSearch();
@@ -1318,6 +1329,8 @@ async function start() {
   F.setApp({ render, route });
   setGeniApp({ render, route, curItem });
   setStudioApp({ curItem });
+  setSavedApp({ render, softRender });
+  views.saved = savedView;
   try {
     await S.loadSession();
     await S.loadLibs();
@@ -1329,6 +1342,7 @@ async function start() {
   render();
   mountGeni();
   mountStudio();
+  mountSaved();
   if (S.canEdit()) {
     S.resumeMetaQueue();
     S.translatePending();

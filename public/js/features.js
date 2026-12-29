@@ -360,7 +360,7 @@ export async function importBookmarksFile(file) {
     const findCourse = (folder) => {
       if (mode !== 'folders' || !folder) return null;
       if (!courseFor.has(folder)) {
-        const existing = S.db().courses.find((c) => c.areaId === areaId && norm(c.name) === norm(folder));
+        const existing = S.allCourses().find((c) => c.areaId === areaId && norm(c.name) === norm(folder));
         courseFor.set(folder, (existing || S.addCourse({ name: folder, areaId })).id);
       }
       return courseFor.get(folder);
@@ -717,7 +717,7 @@ export function courseMarkdown(c) {
 }
 
 export function exportCourseMd(c) {
-  download(`${c.name.replace(/[\/:*?"<>|]+/g, '-')}.md`, `# ${c.name}\n\n` + courseMarkdown(c), 'text/markdown');
+  download(`${c.name.replace(/[\\/:*?"<>|]+/g, '-')}.md`, `# ${c.name}\n\n` + courseMarkdown(c), 'text/markdown');
 }
 
 export function exportAllMd() {
@@ -732,7 +732,7 @@ export function exportAllMd() {
 }
 
 export function exportAllJson() {
-  download(`genial-learn-${stamp()}.json`, JSON.stringify(S.db(), null, 2));
+  download(`genial-learn-${stamp()}.json`, JSON.stringify(S.fullDb(), null, 2));
 }
 
 export async function importJsonFile(file) {
@@ -743,17 +743,25 @@ export async function importJsonFile(file) {
     return toast('El archivo no es un JSON válido.', 'error');
   }
   if (!Array.isArray(data.areas) || !Array.isArray(data.courses) || !Array.isArray(data.videos)) return toast('Ese archivo no es una exportación de Genial Learn.', 'error');
-  const replace = await confirmModal(
-    `El archivo tiene ${data.courses.length} cursos y ${data.videos.length} elementos. <br><br><strong>Combinar</strong> agrega lo que no tengas. <strong>Reemplazar</strong> borra tu biblioteca actual y deja la del archivo (queda una copia en data/backups).`,
-    { title: 'Importar biblioteca', ok: 'Reemplazar todo', danger: true }
-  );
-  if (replace) {
-    S.replaceAll(data);
-  } else {
-    const ok = await confirmModal('¿Combinar con tu biblioteca actual?', { title: 'Combinar', ok: 'Combinar', danger: false });
-    if (!ok) return;
-    mergeLibrary(data);
-  }
+  // Tres salidas claras: cerrar o Escape no cambia nada.
+  const choice = await new Promise((resolve) => {
+    let picked = null;
+    const m = openModal({
+      title: 'Importar biblioteca',
+      body: `<p style="margin:0 0 6px;color:var(--text-2)">El archivo tiene ${data.courses.length} cursos y ${data.videos.length} elementos. <br><br><strong>Combinar</strong> agrega lo que no tengas. <strong>Reemplazar</strong> borra tu biblioteca actual y deja la del archivo (antes se guarda una copia en data/backups).</p>`,
+      footer: '<button class="btn danger" data-pick-import="replace">Reemplazar todo</button><span class="grow"></span><button class="btn" data-close>Cancelar</button><button class="btn primary" data-pick-import="merge" autofocus>Combinar</button>',
+      onClose: () => resolve(picked),
+    });
+    m.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pick-import]');
+      if (!b) return;
+      picked = b.dataset.pickImport;
+      m.close();
+    });
+  });
+  if (!choice) return;
+  if (choice === 'replace') S.replaceAll(data);
+  else mergeLibrary(data);
   S.commit();
   app.render();
   toast('Importación lista.');
@@ -766,14 +774,16 @@ function mergeLibrary(data) {
     areaMap.set(a.id, same ? same.id : S.addArea({ ...a, id: uid() }).id);
   }
   const courseMap = new Map();
+  const added = new Set(); // cursos que no existían: conservan sus secciones
   for (const c of data.courses) {
     const areaId = areaMap.get(c.areaId);
-    const same = S.db().courses.find((x) => x.areaId === areaId && norm(x.name) === norm(c.name));
+    const same = S.allCourses().find((x) => x.areaId === areaId && norm(x.name) === norm(c.name));
+    if (!same) added.add(c.id);
     courseMap.set(c.id, same ? same.id : S.addCourse({ ...c, id: uid(), areaId }).id);
   }
   for (const v of data.videos) {
     if (S.findByUrl(v.url)) continue;
-    S.addVideo({ ...v, id: uid(), courseId: v.courseId ? courseMap.get(v.courseId) || null : null, sectionId: null });
+    S.addVideo({ ...v, id: uid(), courseId: v.courseId ? courseMap.get(v.courseId) || null : null, sectionId: added.has(v.courseId) ? v.sectionId : null });
   }
 }
 

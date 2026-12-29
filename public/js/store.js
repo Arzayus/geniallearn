@@ -1,5 +1,6 @@
 // Estado de la biblioteca, guardado en el servidor y consultas.
 import { uid, urlKey } from './util.js';
+import { snapshot, mergeDb } from './merge.js';
 
 const state = { db: null, lib: 'main', libs: [], session: { local: true, canEdit: true }, onChange: () => {}, onToast: () => {} };
 
@@ -19,15 +20,15 @@ export async function loadLibs() {
 
 // Cambia de biblioteca: guarda lo pendiente y carga la otra.
 export async function switchLib(id) {
-  if (timer) {
-    clearTimeout(timer);
-    await flush();
-  }
+  if (hasPending()) await saveNow();
+  if (hasPending()) throw new Error('Todavía no pude guardar los últimos cambios. Revisa que el programa siga abierto.');
+  // Primero se trae la otra; si falla, se sigue en la actual sin mezclar datos.
+  const next = await api('/api/data?lib=' + encodeURIComponent(id));
   state.lib = id;
   try {
     localStorage.setItem('gl-lib', id);
   } catch {}
-  await load();
+  setDb(next);
 }
 
 export async function saveLib(fields) {
@@ -61,13 +62,15 @@ let view = null;
 export const db = () => {
   if (!hideLocal) return state.db;
   const d = state.db;
-  if (!view || view.src !== d || view.vref !== d.videos || view.vlen !== d.videos.length || view.cref !== d.courses || view.clen !== d.courses.length) {
-    view = { src: d, vref: d.videos, vlen: d.videos.length, cref: d.courses, clen: d.courses.length, data: { ...d, videos: shown(d.videos), courses: d.courses.filter(courseShown) } };
+  if (!view || view.src !== d || view.vref !== d.videos || view.vlen !== d.videos.length || view.aref !== d.areas || view.cref !== d.courses || view.clen !== d.courses.length) {
+    view = { src: d, vref: d.videos, vlen: d.videos.length, aref: d.areas, cref: d.courses, clen: d.courses.length, data: { ...d, videos: shown(d.videos), courses: d.courses.filter(courseShown) } };
   }
   return view.data;
 };
 // Lista completa, para tareas internas (escanear carpetas, renombrar temas).
 export const allVideos = () => state.db.videos;
+export const allCourses = () => state.db.courses;
+export const fullDb = () => state.db;
 export const session = () => state.session;
 export const canEdit = () => Boolean(state.session.canEdit);
 export const configure = (opts) => Object.assign(state, opts);
@@ -82,7 +85,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   } catch {}
   if (pin) headers['x-pin'] = pin;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined }).catch(() => {
+    throw new Error('No hay conexión con Genial Learn. Revisa que el programa siga abierto en el PC.');
+  });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const e = new Error(j.error || 'HTTP ' + r.status);
@@ -99,7 +104,14 @@ export async function loadSession() {
 }
 
 export async function load() {
-  state.db = migrate(await api(dataUrl()));
+  return setDb(await api(dataUrl()));
+}
+
+// Lo que hay en el servidor en este momento: sirve para saber qué cambió aquí si hay un choque.
+let base = null;
+function setDb(d) {
+  state.db = migrate(d);
+  base = snapshot(state.db);
   return state.db;
 }
 
@@ -138,6 +150,7 @@ export async function saveNow() {
   await flush();
 }
 
+let fails = 0;
 async function flush() {
   timer = null;
   if (saving) {
@@ -145,22 +158,45 @@ async function flush() {
     return;
   }
   saving = true;
+  const db = state.db;
+  const sent = snapshot(db);
+  let merged = false;
   try {
-    const r = await api(dataUrl(), { method: 'PUT', body: { rev: state.db.rev, data: state.db } });
-    state.db.rev = r.rev;
+    const r = await api(dataUrl(), { method: 'PUT', body: { rev: db.rev, data: db } });
+    db.rev = r.rev;
+    base = sent;
+    if (fails) state.onToast('Conexión recuperada: tus cambios quedaron guardados.');
+    fails = 0;
   } catch (e) {
     if (e.status === 409 && e.data) {
-      state.db = migrate(e.data);
-      state.onToast('Se cargaron cambios hechos desde otro dispositivo.');
-      state.onChange(true);
-    } else {
-      state.onToast(e.message || 'No se pudo guardar', 'error');
-    }
+      // Se editó también en otro lado: se combinan los dos y se vuelve a guardar.
+      const theirs = migrate(e.data);
+      const mine = new Map(['areas', 'courses', 'videos'].flatMap((k) => db[k].map((x) => [x.id, x])));
+      const next = base ? mergeDb(base, db, theirs) : theirs;
+      base = snapshot(theirs);
+      // Se conservan los mismos objetos: puede haber una ventana abierta editando uno de ellos.
+      for (const k of ['areas', 'courses', 'videos']) {
+        next[k] = next[k].map((x) => {
+          const m = mine.get(x.id);
+          if (!m || m === x) return x;
+          for (const f of Object.keys(m)) if (!(f in x)) delete m[f];
+          return Object.assign(m, x);
+        });
+      }
+      state.db = next;
+      merged = true;
+      state.onToast('Se combinaron tus cambios con los hechos desde otro dispositivo.');
+      state.onChange(false);
+    } else if (!e.status || e.status >= 500) {
+      // El programa está cerrado o el disco ocupado: no se pierde nada, se reintenta solo.
+      if (!fails++) state.onToast('No pude guardar: ' + e.message + ' Lo sigo intentando; no cierres esta pestaña.', 'error');
+      if (!timer) timer = setTimeout(flush, Math.min(30000, 2000 * 2 ** Math.min(fails, 4)));
+    } else state.onToast(e.message || 'No se pudo guardar', 'error');
   }
   saving = false;
-  if (again) {
+  if (again || merged) {
     again = false;
-    flush();
+    await flush();
   }
 }
 
@@ -169,8 +205,8 @@ export async function refreshIfChanged() {
   if (hasPending()) return false;
   try {
     const d = await api(dataUrl());
-    if (d.rev !== state.db.rev) {
-      state.db = migrate(d);
+    if (d.rev !== state.db.rev && !hasPending()) {
+      setDb(d);
       return true;
     }
   } catch {}
@@ -216,9 +252,21 @@ export function allTags() {
   return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
+// Todas las direcciones de la biblioteca, para revisar muchos enlaces de una vez.
+export function urlIndex() {
+  return new Map(state.db.videos.map((v) => [keyOf(v), v]));
+}
+export const inIndex = (index, url) => (url ? index.get(urlKey(url)) : undefined);
+// La clave de cada video se calcula una sola vez (y de nuevo si cambia su enlace).
+const keys = new WeakMap();
+function keyOf(v) {
+  let k = keys.get(v);
+  if (!k || k.url !== v.url) keys.set(v, (k = { url: v.url, key: urlKey(v.url) }));
+  return k.key;
+}
 export function findByUrl(url) {
   const k = urlKey(url);
-  return state.db.videos.find((v) => urlKey(v.url) === k);
+  return state.db.videos.find((v) => keyOf(v) === k);
 }
 
 export const nextOrder = (list) => list.reduce((m, x) => Math.max(m, (x.order ?? 0) + 1), 0);
@@ -278,6 +326,12 @@ export function addVideo(fields) {
 
 export function dropVideo(id) {
   state.db.videos = state.db.videos.filter((v) => v.id !== id);
+}
+
+// Quita un área. `to`: área que recibe sus cursos; sin ella, los cursos se borran con sus videos.
+export function dropArea(id, to = null) {
+  for (const c of state.db.courses.filter((x) => x.areaId === id)) to ? (c.areaId = to) : dropCourse(c.id);
+  state.db.areas = state.db.areas.filter((a) => a.id !== id);
 }
 
 export function dropCourse(id) {

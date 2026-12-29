@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { readData, writeJSONAtomic } = require('./storage');
 
 const BASE = 'https://openradio.io';
 
@@ -18,17 +19,8 @@ module.exports = function createStudio(ctx) {
   const uid = () => crypto.randomBytes(6).toString('hex');
 
   // ---------- Galería local ----------
-  const loadGallery = () => {
-    try {
-      return JSON.parse(fs.readFileSync(GALLERY, 'utf8'));
-    } catch {
-      return { items: [] };
-    }
-  };
-  const saveGallery = (g) => {
-    fs.writeFileSync(GALLERY + '.tmp', JSON.stringify(g));
-    fs.renameSync(GALLERY + '.tmp', GALLERY);
-  };
+  const loadGallery = () => readData(GALLERY, { valid: (g) => Array.isArray(g.items) }) || { items: [] };
+  const saveGallery = (g) => writeJSONAtomic(GALLERY, g, 0);
 
   // ---------- Llamadas a openradio ----------
   // auth 'cookie': funciones internas del sitio (imágenes y demás). auth 'key': API pública v1.

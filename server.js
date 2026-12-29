@@ -8,11 +8,14 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
+const { pipeline } = require('stream');
+const { readJSON, writeJSONAtomic, readData, backup } = require('./storage');
+const { decodeEntities, metaTag, chunkText } = require('./texto');
 
 const PORT = Number(process.env.PORT) || 4747;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = process.env.GL_DATA_DIR || path.join(ROOT, 'data'); // las pruebas usan una carpeta temporal
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const LIBS_FILE = path.join(DATA_DIR, 'libraries.json');
@@ -42,23 +45,9 @@ function defaultData() {
   return { version: 1, rev: 0, areas, courses, videos: [] };
 }
 
-function readJSON(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJSONAtomic(file, obj) {
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
-}
-
 // ---------- Bibliotecas (cada una con su propio archivo, temas y búsquedas) ----------
 
-let LIBS = readJSON(LIBS_FILE, null);
+let LIBS = readData(LIBS_FILE, { valid: Array.isArray, backupDir: BACKUP_DIR, prefix: 'libraries' });
 if (!Array.isArray(LIBS) || !LIBS.length) {
   LIBS = [{ id: 'main', name: 'Estudio creativo', color: '#8b7cf6', icon: 'sparkle' }];
   writeJSONAtomic(LIBS_FILE, LIBS);
@@ -66,11 +55,12 @@ if (!Array.isArray(LIBS) || !LIBS.length) {
 
 const libFile = (id) => (id === 'main' ? DATA_FILE : path.join(DATA_DIR, `lib-${id}.json`));
 const validLib = (id) => typeof id === 'string' && LIBS.some((l) => l.id === id);
+const libPrefix = (id) => (id === 'main' ? 'data' : `lib-${id}`);
 const cache = new Map();
 
 function getLib(id) {
   if (!cache.has(id)) {
-    let d = readJSON(libFile(id), null);
+    let d = readData(libFile(id), { backupDir: BACKUP_DIR, prefix: libPrefix(id), valid: (x) => Array.isArray(x.areas) && Array.isArray(x.courses) && Array.isArray(x.videos) });
     if (!d) {
       d = id === 'main' ? defaultData() : { version: 1, rev: 0, areas: [], courses: [], videos: [] };
       writeJSONAtomic(libFile(id), d);
@@ -81,18 +71,31 @@ function getLib(id) {
 }
 getLib('main');
 
-let CONFIG = readJSON(CONFIG_FILE, {});
+let CONFIG = readData(CONFIG_FILE) || {};
+
+// Antes de guardar un cambio que quita mucho (borrar un área o un curso, reemplazar todo), se copia lo que había.
+function backupBeforeLoss(lib, cur, next) {
+  const lost = (k) => {
+    const have = new Set(next[k].map((x) => x.id));
+    return cur[k].filter((x) => !have.has(x.id)).length;
+  };
+  if (lost('areas') || lost('courses') || lost('videos') >= 5) backup(libFile(lib), BACKUP_DIR, libPrefix(lib), MAX_BACKUPS);
+}
 
 function backupOnStart() {
-  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+  const safe = (file, prefix) => {
+    try {
+      backup(file, BACKUP_DIR, prefix, MAX_BACKUPS);
+    } catch (e) {
+      console.error('No se pudo guardar una copia de respaldo: ' + e.message);
+    }
+  };
   for (const l of LIBS) {
-    const file = libFile(l.id);
-    if (!fs.existsSync(file)) continue;
-    const prefix = l.id === 'main' ? 'data' : `lib-${l.id}`;
-    fs.copyFileSync(file, path.join(BACKUP_DIR, `${prefix}-${stamp}.json`));
-    const files = fs.readdirSync(BACKUP_DIR).filter((f) => f.startsWith(prefix + '-2') && f.endsWith('.json')).sort();
-    for (const f of files.slice(0, Math.max(0, files.length - MAX_BACKUPS))) fs.unlinkSync(path.join(BACKUP_DIR, f));
+    getLib(l.id); // si estaba dañada, se repara antes de copiarla
+    safe(libFile(l.id), libPrefix(l.id));
+    safe(path.join(DATA_DIR, 'saved', `${l.id}.json`), `saved-${l.id}`);
   }
+  safe(LIBS_FILE, 'libraries');
 }
 
 // ---------- Red / seguridad ----------
@@ -175,9 +178,10 @@ function readBody(req, limit) {
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
+      // Se deja de guardar pero no se corta la conexión, para que el navegador reciba el mensaje.
       if (size > limit) {
-        reject(new Error('too-large'));
-        req.destroy();
+        chunks.length = 0;
+        reject(Object.assign(new Error('El contenido enviado es demasiado grande.'), { status: 413 }));
       } else chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -187,7 +191,13 @@ function readBody(req, limit) {
 
 async function readJSONBody(req, limit = 50 * 1024 * 1024) {
   const raw = await readBody(req, limit);
-  return raw ? JSON.parse(raw) : {};
+  if (!raw) return {};
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {}
+  if (!body || typeof body !== 'object') throw Object.assign(new Error('La solicitud no es válida.'), { status: 400 });
+  return body;
 }
 
 const MIME = {
@@ -217,7 +227,7 @@ function serveStatic(res, baseDir, rel, cache) {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': cache ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
-    fs.createReadStream(file).pipe(res);
+    pipeline(fs.createReadStream(file), res, () => {});
   });
 }
 
@@ -270,27 +280,6 @@ async function fetchJSON(url) {
   const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(9000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
-}
-
-function decodeEntities(s) {
-  return String(s || '')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&amp;/g, '&');
-}
-
-function metaTag(html, names) {
-  for (const name of names) {
-    const re1 = new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([^"']*)["']`, 'i');
-    const re2 = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${name}["']`, 'i');
-    const m = html.match(re1) || html.match(re2);
-    if (m) return decodeEntities(m[1]).trim();
-  }
-  return '';
 }
 
 // Guarda la miniatura en data/thumbs para que se vea aunque no haya internet.
@@ -380,20 +369,6 @@ async function genericMeta(url) {
 }
 
 // ---------- Traducción (al español) ----------
-
-// Parte textos largos en trozos por líneas para no pasar el límite de la URL.
-function chunkText(text, max = 1400) {
-  const out = [];
-  let cur = '';
-  for (const line of String(text).split('\n')) {
-    if ((cur + '\n' + line).length > max && cur) {
-      out.push(cur);
-      cur = line.slice(0, max);
-    } else cur = cur ? cur + '\n' + line : line.slice(0, max);
-  }
-  if (cur) out.push(cur);
-  return out;
-}
 
 async function translateChunk(q, to) {
   const u = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${to}&q=${encodeURIComponent(q)}`;
@@ -508,6 +483,8 @@ function pyCmd(script, args = []) {
   } catch {}
   return [PY, [script, ...args]];
 }
+// Windows usa cp1252 por defecto: sin esto, los nombres con tildes o emojis llegan deformados.
+const PY_ENV = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' };
 const TRANSCRIBE = path.join(ROOT, 'tools', 'transcribe.py');
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.ts']);
 
@@ -518,7 +495,7 @@ const allFolders = () => Object.values(CONFIG.folders || {}).flat();
 function insideWatched(p) {
   const r = path.resolve(p).toLowerCase();
   return allFolders().some((f) => {
-    const b = path.resolve(f).toLowerCase().replace(/[\/]+$/, '');
+    const b = path.resolve(f).toLowerCase().replace(/[\\/]+$/, '');
     return r.startsWith(b + path.sep);
   });
 }
@@ -565,21 +542,27 @@ const cleanTitle = (file) => path.basename(file, path.extname(file)).replace(/[_
 
 // Busca videos nuevos en las carpetas de una biblioteca (máx. `limit` por llamada).
 async function scanLibrary(lib, limit = 30) {
-  const known = new Set(getLib(lib).videos.filter((v) => v.localPath).map((v) => path.resolve(v.localPath).toLowerCase()));
+  const keyOf = (f) => path.resolve(f).toLowerCase();
+  const known = new Set(getLib(lib).videos.filter((v) => v.localPath).map((v) => keyOf(v.localPath)));
   const found = [];
   let pending = 0;
   for (const root of libFolders(lib)) {
     const files = [];
     walkVideos(root, 0, files);
     for (const f of files) {
-      if (known.has(path.resolve(f).toLowerCase())) continue;
+      if (known.has(keyOf(f))) continue;
+      known.add(keyOf(f)); // una carpeta vigilada puede estar dentro de otra
       if (found.length >= limit) {
         pending++;
         continue;
       }
-      const meta = await probeVideo(f);
-      const rel = path.relative(root, path.dirname(f));
-      found.push({ path: f, title: cleanTitle(f), folder: rel ? rel.split(path.sep)[0] : '', root, size: fs.statSync(f).size, ...meta });
+      try {
+        const meta = await probeVideo(f);
+        const rel = path.relative(root, path.dirname(f));
+        found.push({ path: f, title: cleanTitle(f), folder: rel ? rel.split(path.sep)[0] : '', root, size: fs.statSync(f).size, ...meta });
+      } catch {
+        // Lo movieron o borraron mientras se revisaba: los demás siguen.
+      }
     }
   }
   return { found, pending };
@@ -591,17 +574,32 @@ function serveMedia(req, res, file) {
     if (err || !st.isFile()) return send(res, 404, 'No encontrado');
     const types = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska' };
     const type = types[path.extname(file).toLowerCase()] || 'video/mp4';
-    const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+    const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+    // pipeline cierra el archivo cuando el navegador corta (al saltar de minuto o cerrar el video);
+    // si quedara abierto, Windows no dejaría moverlo ni borrarlo.
+    const pour = (opts) => (req.method === 'HEAD' ? res.end() : pipeline(fs.createReadStream(file, opts), res, () => {}));
+    const range = parseRange(req.headers.range, st.size);
+    if (range === null) {
+      res.writeHead(416, { 'Content-Range': `bytes */${st.size}` });
+      return res.end();
+    }
     if (range) {
-      const start = range[1] ? Number(range[1]) : 0;
-      const end = range[2] ? Math.min(Number(range[2]), st.size - 1) : Math.min(start + 8 * 1024 * 1024, st.size - 1);
-      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
-      fs.createReadStream(file, { start, end }).pipe(res);
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${st.size}`, 'Content-Length': range.end - range.start + 1 });
+      pour(range);
     } else {
-      res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes' });
-      fs.createReadStream(file).pipe(res);
+      res.writeHead(200, { ...headers, 'Content-Length': st.size });
+      pour({});
     }
   });
+}
+
+// "bytes=100-", "bytes=0-499" o "bytes=-500" (los últimos 500). undefined: sin rango; null: fuera del archivo.
+function parseRange(value, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(value || '');
+  if (!m || (!m[1] && !m[2])) return undefined;
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : m[1] ? Math.min(start + 8 * 1024 * 1024, size - 1) : size - 1;
+  return start > end || start >= size ? null : { start, end };
 }
 
 // --- Subtítulos de YouTube (vía cliente Android, que no exige token) ---
@@ -668,7 +666,13 @@ function whisperFile(file, job) {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(PY)) return reject(new Error('Whisper no está instalado'));
     const tmp = path.join(TRANS_DIR, `tmp-${job.id}.json`);
-    const p = spawn(...pyCmd(TRANSCRIBE, [file, tmp, 'auto']), { windowsHide: true });
+    const p = spawn(...pyCmd(TRANSCRIBE, [file, tmp, 'auto']), { windowsHide: true, env: { ...PY_ENV, GL_WATCH_PARENT: '1' } });
+    p.stdin.on('error', () => {});
+    // Si Windows bloquea Python, se informa en ese video y el programa sigue abierto.
+    p.on('error', (e) => {
+      currentWhisper = null;
+      reject(new Error('No se pudo iniciar Whisper: ' + e.message));
+    });
     currentWhisper = { proc: p, id: job.id };
     let err = '';
     p.stdout.on('data', (d) => {
@@ -683,6 +687,7 @@ function whisperFile(file, job) {
       if (code !== 0 || !fs.existsSync(tmp)) return reject(new Error('Whisper falló: ' + err.split('\n').filter(Boolean).pop()));
       const data = readJSON(tmp, null);
       fs.unlinkSync(tmp);
+      if (!data) return reject(new Error('Whisper dejó un resultado incompleto'));
       resolve({ lang: data.lang, source: 'whisper', device: data.device, segments: data.segments });
     });
   });
@@ -822,6 +827,8 @@ setInterval(autoEnqueue, 60 * 1000);
 // Estudio (openradio): ver la galería no cambia nada; generar sí.
 const STUDIO_READ = new Set(['GET /api/studio/status', 'GET /api/studio/gallery']);
 const studio = require('./studio')({ DATA_DIR, config: () => CONFIG, saveConfig: (c) => { CONFIG = c; writeJSONAtomic(CONFIG_FILE, CONFIG); }, send, readJSONBody });
+// Guardados (enlaces de Instagram, YouTube y Facebook que te guardas a ti mismo).
+const saved = require('./saved')({ DATA_DIR, config: () => CONFIG, send, readJSONBody, cacheThumb, getLib, pyCmd, pyEnv: PY_ENV, backupDir: BACKUP_DIR, ROOT, saveConfig: (c) => { CONFIG = c; writeJSONAtomic(CONFIG_FILE, CONFIG); } });
 const GENI_READ = new Set(['GET /api/geni/status', 'GET /api/geni/convs', 'GET /api/geni/conv', 'POST /api/geni/chat']);
 const geni = require('./geni')({ pyCmd,
   ROOT,
@@ -894,10 +901,15 @@ async function handleApi(req, res, url) {
   // Preguntarle a Geni no cambia la biblioteca: también se permite en solo lectura (el teléfono).
   if (GENI_READ.has(route)) return geni.handle(req, res, url, route, lib, local);
   if (STUDIO_READ.has(route)) return studio.handle(req, res, url, route, lib, local);
+  if (route === 'GET /api/saved') return saved.handle(req, res, url, route, lib, local);
 
   // De aquí en adelante, todo modifica algo.
   if (!canEdit(req)) return send(res, 403, { error: 'Solo lectura. Ingresa el PIN para editar.' });
 
+  if (url.pathname.startsWith('/api/saved')) {
+    const handled = await saved.handle(req, res, url, route, lib, local);
+    if (handled !== false) return;
+  }
   if (url.pathname.startsWith('/api/studio/')) {
     const handled = await studio.handle(req, res, url, route, lib, local);
     if (handled !== false) return;
@@ -915,6 +927,8 @@ async function handleApi(req, res, url) {
     }
     const cur = getLib(lib);
     if (!body.force && body.rev !== cur.rev) return send(res, 409, { error: 'conflict', data: cur });
+    // Si la copia falla, no se borra nada: el error llega a la app y se reintenta.
+    backupBeforeLoss(lib, cur, next);
     next.version = 1;
     next.rev = cur.rev + 1;
     cache.set(lib, next);
@@ -1030,7 +1044,8 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/studio-files/')) return serveStatic(res, studio.FILES, p.slice(14), true);
     return serveStatic(res, PUBLIC_DIR, p === '/' ? 'index.html' : p.slice(1), false);
   } catch (err) {
-    if (!res.headersSent) send(res, err.message === 'too-large' ? 413 : 500, { error: err.message });
+    if (!res.headersSent) send(res, err instanceof URIError ? 400 : err.status || 500, { error: err.message });
+    else res.end();
   }
 });
 
@@ -1039,10 +1054,17 @@ function openBrowser(u) {
   else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [u]);
 }
 
+// Un fallo suelto (red, archivo bloqueado) se anota y no cierra el programa.
+process.on('unhandledRejection', (e) => console.error('Error en segundo plano:', (e && e.stack) || e));
+process.on('uncaughtException', (e) => console.error('Error inesperado:', (e && e.stack) || e));
+
 const wantOpen = process.argv.includes('--open');
 
 server.on('error', (err) => {
-  if (err.code !== 'EADDRINUSE') throw err;
+  if (err.code !== 'EADDRINUSE') {
+    console.error('No se pudo abrir Genial Learn: ' + err.message);
+    process.exit(1);
+  }
   // Ya está corriendo: solo abrimos el navegador.
   console.log(`Genial Learn ya está abierto en http://localhost:${PORT}`);
   if (wantOpen) openBrowser(`http://localhost:${PORT}`);

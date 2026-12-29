@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const ai = require('./ai');
+const { readData } = require('./storage');
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmtTime = (sec) => {
@@ -43,6 +44,7 @@ module.exports = function createGeni(ctx) {
       if (!fs.existsSync(PY) || !fs.existsSync(EMBED)) return reject(new Error('El buscador por significado no está instalado.'));
       try {
         proc = spawn(...pyCmd(EMBED), { windowsHide: true });
+        proc.stdin.on('error', () => {}); // si el proceso se cerró, 'exit' avisa a quien espera
       } catch (e) {
         ready = null;
         return reject(new Error('No se pudo iniciar el buscador por significado: ' + e.message));
@@ -51,7 +53,10 @@ module.exports = function createGeni(ctx) {
         ready = null;
         reject(new Error('No se pudo iniciar el buscador por significado: ' + e.message));
       });
-      const timer = setTimeout(() => reject(new Error('El buscador por significado tardó demasiado en arrancar.')), 240000);
+      const timer = setTimeout(() => {
+        reject(new Error('El buscador por significado tardó demasiado en arrancar.'));
+        proc?.kill(); // si no, quedaría un proceso suelto por cada intento
+      }, 240000);
       proc.stdout.on('data', (d) => {
         buf += d;
         let i;
@@ -81,12 +86,14 @@ module.exports = function createGeni(ctx) {
       });
       proc.stderr.on('data', () => {});
       proc.on('exit', () => {
+        clearTimeout(timer);
+        buf = '';
+        reject(new Error('El buscador por significado se cerró al arrancar.'));
         for (const p of pending.values()) p.reject(new Error('El buscador por significado se detuvo.'));
         pending.clear();
         proc = null;
         ready = null;
       });
-      proc.on('error', reject);
     });
     ready.catch(() => (ready = null));
     return ready;
@@ -160,6 +167,7 @@ const hashOf = (chunks) => crypto.createHash('sha1').update('utf8-v2|' + chunks.
 
   // ---------- Indexación en segundo plano ----------
 
+  const hashes = new Map(); // videoId -> huella de lo ya indexado (evita releer todo el índice cada 3 minutos)
   const indexState = { running: false, done: 0, total: 0, error: '' };
 
   async function indexAll() {
@@ -174,8 +182,8 @@ const hashOf = (chunks) => crypto.createHash('sha1').update('utf8-v2|' + chunks.
         try {
         const chunks = chunksOf(v);
         const hash = hashOf(chunks);
-        const have = readJSON(embFile(v.id), null);
-        if (!have || have.hash !== hash) {
+        if (!hashes.has(v.id)) hashes.set(v.id, readJSON(embFile(v.id), {}).hash);
+        if (hashes.get(v.id) !== hash) {
           const parts = [];
           let dim = 0;
           for (let i = 0; i < chunks.length; i += 64) {
@@ -184,6 +192,7 @@ const hashOf = (chunks) => crypto.createHash('sha1').update('utf8-v2|' + chunks.
             parts.push(Buffer.from(r.vecs.buffer));
           }
           writeJSONAtomic(embFile(v.id), { hash, dim, chunks, b64: Buffer.concat(parts).toString('base64') });
+          hashes.set(v.id, hash);
           memo.delete(v.id);
         }
         } catch (e) {
@@ -203,23 +212,31 @@ const hashOf = (chunks) => crypto.createHash('sha1').update('utf8-v2|' + chunks.
   // ---------- Búsqueda por significado + palabras ----------
 
   async function searchChunks(lib, query, opts = {}) {
-    const { vecs: q } = await embed([query]);
+    // Sin el buscador por significado, Geni sigue respondiendo: busca solo por palabras.
+    const q = await embed([query]).then((r) => r.vecs, () => null);
     const tokens = norm(query).split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
     const hits = [];
     for (const v of getLib(lib).videos) {
       if (opts.only && v.id !== opts.only) continue;
       // Con "Locales" apagado en la barra, Geni tampoco usa los videos de las carpetas del PC.
       if (opts.noLocal && (v.localPath || /^file:/i.test(v.url || ''))) continue;
-      const e = loadIndex(v.id);
+      let e = loadIndex(v.id);
+      if (!q && !e) {
+        const chunks = chunksOf(v);
+        e = { chunks, normText: chunks.map((c) => norm(c.text)) };
+      }
       if (!e) continue;
       // Si las palabras de la pregunta están en el título, todo el video sube (pesa más que el significado suelto).
       const titleN = norm((v.title || '') + ' ' + (v.titleOriginal || '') + ' ' + (v.tags || []).join(' '));
       const titleBoost = tokens.length ? (tokens.filter((t) => titleN.includes(t)).length / tokens.length) * 0.3 : 0;
       for (let i = 0; i < e.chunks.length; i++) {
         let score = titleBoost;
-        const off = i * e.dim;
-        for (let k = 0; k < e.dim; k++) score += q[k] * e.vecs[off + k];
-        for (const t of tokens) if (e.normText[i].includes(t)) score += 0.05;
+        const found = tokens.filter((t) => e.normText[i].includes(t)).length;
+        if (q) {
+          const off = i * e.dim;
+          for (let k = 0; k < e.dim; k++) score += q[k] * e.vecs[off + k];
+          score += found * 0.05;
+        } else if (tokens.length) score += (found / tokens.length) * 0.6;
         hits.push({ v, c: e.chunks[i], score });
       }
     }
@@ -278,7 +295,7 @@ Reglas:
   // ---------- Conversaciones guardadas ----------
 
   const chatFile = (lib) => path.join(CHAT_DIR, `${lib}.json`);
-  const loadConvs = (lib) => readJSON(chatFile(lib), { convs: [] });
+  const loadConvs = (lib) => readData(chatFile(lib), { valid: (d) => Array.isArray(d.convs) }) || { convs: [] };
   const saveConvs = (lib, d) => {
     d.convs = d.convs.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 60);
     writeJSONAtomic(chatFile(lib), d);
@@ -332,9 +349,12 @@ Reglas:
       const userMsg = `FUENTES DE LA BIBLIOTECA:\n${sourcesText(sources) || '(no encontré nada relacionado)'}${focus ? '\n\n' + focus : ''}\n\nPREGUNTA: ${text}`;
       const r = await ai.chat(config(), { system: SYSTEM, messages: [...history, { role: 'user', content: userMsg }], maxTokens: 4000 }, (d) => out({ type: 'delta', text: d }));
       const now = new Date().toISOString();
-      conv.messages.push({ role: 'user', content: text, at: now }, { role: 'assistant', content: r.text, sources, at: now, model: r.model });
-      conv.updatedAt = now;
-      saveConvs(lib, data);
+      // Se relee: mientras la IA respondía pudo cambiar otra conversación (celular, otra pestaña).
+      const fresh = loadConvs(lib);
+      const mine = fresh.convs.find((c) => c.id === conv.id) || (fresh.convs.push(conv), conv);
+      mine.messages.push({ role: 'user', content: text, at: now }, { role: 'assistant', content: r.text, sources, at: now, model: r.model });
+      mine.updatedAt = now;
+      saveConvs(lib, fresh);
       out({ type: 'done', convId: conv.id });
     } catch (e) {
       out({ type: 'error', error: e.message });
