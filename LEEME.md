@@ -43,6 +43,7 @@ Para respaldar o pasar a otro PC basta con copiar la carpeta completa del progra
 ## Guardados
 - **Importar**: el chat de WhatsApp contigo mismo (Exportar chat > Sin archivos) o los Guardados de Instagram (.zip, .json o .html). No se duplica nada si importas otra vez.
 - **Temas**: son solo de Guardados, no cambian tus areas. **Clasificar con Geni** trabaja sobre lo que estas viendo: usa los filtros para hacerlo por partes. Antes de empezar dice cuantas consultas gastara, muestra el avance y se puede detener.
+- **Cursitos**: pestana aparte que junta tus videos cortos por lo que ensenan. **Organizar** usa Geni (dice antes cuantas consultas gastara) y se puede repetir cuando importes mas. "Tienes esto pendiente" y el cuadro "Para repasar" de Inicio te recuerdan los que llevas tiempo sin abrir.
 - **Descargar video**: queda en `Videos guardados\<Tema>`. Si cambias el tema, el archivo se mueve solo. YouTube suele pedir sesion y no deja descargar.
 
 ## Si algo falla

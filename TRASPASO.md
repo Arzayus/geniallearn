@@ -29,7 +29,11 @@
 
 **Pedido por el usuario el 29-dic-2026 (siguiente paso)**: guardar enlaces desde el celular, estando en Instagram, directo a Guardados (Compartir → Genial Learn) en vez de guardarlos allá. Usa Android y guarda también fuera de casa; no necesita verlos al momento, así que basta una lista de espera en internet que el PC recoja al abrir el programa.
 
-**Pedido por el usuario el 29-dic-2026**: pestaña nueva tipo "cursitos" con los videos cortos de Guardados (reels de Instagram y Facebook, shorts de YouTube), agrupados por tema fino según lo que dicen (transcripción), no solo por la etiqueta. Ejemplos suyos: organizar fotos (PC, celular, Drive), gimnasio, productividad. Debe recordarle lo que tiene pendiente y hace tiempo no revisa.
+**Cursitos (hecho el 29-dic-2026, falta el uso real)**: pestaña que agrupa los videos cortos de Guardados (reels y publicaciones de Instagram, Facebook, shorts de YouTube; no los videos normales de YouTube) por lo que enseñan, y recuerda los que lleva tiempo sin abrir. Pedido por el usuario con estos ejemplos: organizar fotos (PC, celular, Drive), gimnasio, productividad.
+- Servidor: `cursitos.js` (rutas `POST /api/saved/cursitos/{assign,organize,describe,update,move}`). Datos en `data/saved/<biblioteca>.json`: `cursitos[]` y `cursito` en cada enlace (`""` = leído sin encajar; sin el campo = por leer).
+- Interfaz: `public/js/cursitos.js`, `public/css/cursitos.css`, cuadro "Para repasar" en Inicio (`features.js`) y botón Siguiente en la ventana de cada video (`saved.js`).
+- Probado con IA simulada (`test/cursitos.test.js` y navegador). **Con Gemini real no se ha corrido**: gasta cuota y lo inicia el usuario con el botón "Organizar".
+- Siguiente fase: agrupar por lo que se DICE en el video (descargar audio, transcribir con Whisper y borrarlo). Probar antes con unos 20: Instagram puede frenar las descargas.
 
 **Pendiente**: cola común de trabajos. En `data/embeddings` hay 420 archivos de videos que ya no existen: no se usan, se pueden borrar con permiso del usuario.
 

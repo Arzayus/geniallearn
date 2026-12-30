@@ -9,9 +9,14 @@ export const setSavedApp = (a) => (app = a);
 
 const PAGE = 120;
 const st = { limit: PAGE, sig: '', sort: 'saved', items: null, topics: [], pending: 0, loading: false, f: { q: '', source: '', topic: '', state: '', author: '', when: '', collection: '', year: '' }, timer: null, busy: '', cls: null };
-const libQ = () => 'lib=' + encodeURIComponent(S.lib()?.id || 'main');
+export const saved = st; // lo comparte la pestaña Cursitos
+export const libQ = () => 'lib=' + encodeURIComponent(S.lib()?.id || 'main');
 const SOURCES = { instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook' };
 const KINDS = { reel: 'Reel', post: 'Publicación', profile: 'Perfil', video: 'Video', short: 'Short' };
+
+// Cursitos se conecta aquí para mostrar su selector en la ventana de cada video.
+let cursito = { options: () => '', set: async () => {} };
+export const setCursitoTools = (t) => (cursito = t);
 
 export const savedCount = () => (st.items ? st.items.length : 0);
 
@@ -22,6 +27,7 @@ async function load() {
     const d = await S.api('/api/saved?' + libQ());
     st.items = d.items;
     st.topics = d.topics || [];
+    st.cursitos = d.cursitos || [];
     st.pending = d.pending;
   } catch (e) {
     st.items = st.items || [];
@@ -44,7 +50,7 @@ export function savedRouteChanged(view) {
   // Se cargan al abrir la app para mostrar el contador en el menú.
   if (st.items === null) load().then(() => app.render());
   // Al entrar a la pestaña se trae la lista al día (por si se importó desde otro lado).
-  if (view === 'saved' && st.lastView !== 'saved' && st.items !== null) load().then(() => app.render());
+  if (['saved', 'cursitos'].includes(view) && st.lastView !== view && st.items !== null) load().then(() => app.render());
   st.lastView = view;
 }
 export function resetSaved() {
@@ -99,6 +105,11 @@ function card(it) {
       <p>${esc(text(it).slice(0, 160)) || '<span class="muted">Sin texto</span>'}</p>
       <div class="sv-meta">${it.topic ? `<span class="sv-topic" style="--c:${areaColor(it.topic)}">${esc(it.topic)}</span>` : ''}${colTag(it)}<span class="grow"></span>${it.publishedAt ? `<time title="${esc(dateTip(it))}">${icon('upload')}${fmtDate(it.publishedAt)}</time>` : ''}</div>
     </div></article>`;
+}
+
+export function cards(items) {
+  libIndex = S.urlIndex();
+  return items.map(card).join('');
 }
 
 export function savedView() {
@@ -189,7 +200,8 @@ async function update(it, fields) {
   }
 }
 
-function openItem(it) {
+// `list` son los ids de su cursito: con ella aparece el botón Siguiente.
+export function openItem(it, list = []) {
   // Abrirlo cuenta como visto (se puede desmarcar en la ventana).
   if (S.canEdit() && !it.seen) update(it, { seen: true }).then(() => app.render());
   const emb = embedOf(it);
@@ -197,6 +209,8 @@ function openItem(it) {
   const lib = inLibrary(it);
   const topics = st.topics.map((t) => t.name);
   const edit = S.canEdit();
+  const next = st.items.find((x) => x.id === list[list.indexOf(it.id) + 1]);
+  const cuOptions = edit ? cursito.options(it) : '';
   const m = openModal({
     title: it.author ? '@' + it.author : SOURCES[it.source],
     wide: true,
@@ -209,7 +223,9 @@ function openItem(it) {
         <div class="sv-caption">${esc(text(it)) || '<span class="muted">Sin texto.</span>'}</div>
         ${ownNote(it) ? `<p class="sv-note"><b>Tu nota:</b> ${esc(ownNote(it))}</p>` : ''}
         ${edit ? `<label class="st-f"><span>Tema</span><select class="select" data-svm="topic"><option value="">Sin tema</option>${topics.map((t) => `<option ${t === it.topic ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__new">＋ Nuevo tema…</option></select></label>` : ''}
+        ${cuOptions ? `<label class="st-f"><span>Cursito</span><select class="select" data-svm="cursito">${cuOptions}</select></label>` : ''}
         <div class="sv-btns">
+          ${next ? `<button class="btn primary" data-svm="next">${icon('arrow')} Siguiente (${list.indexOf(it.id) + 2} de ${list.length})</button>` : ''}
           <a class="btn" href="${esc(it.page || it.url)}" target="_blank" rel="noopener">${icon('external')} Abrir en ${SOURCES[it.source]}</a>
           ${edit ? `<button class="btn ${it.seen ? 'on' : ''}" data-svm="seen">${icon('check')} ${it.seen ? 'Visto' : 'Marcar visto'}</button>
           <button class="btn ${it.fav ? 'on' : ''}" data-svm="fav">${icon('heart')} ${it.fav ? 'Favorito' : 'Favorito'}</button>
@@ -221,6 +237,10 @@ function openItem(it) {
       </div></div>`,
   });
   m.el.addEventListener('change', (e) => {
+    if (e.target.dataset.svm === 'cursito') {
+      const sel = e.target;
+      return cursito.set(it, sel.value).then(() => (sel.innerHTML = cursito.options(it)));
+    }
     if (e.target.dataset.svm !== 'topic') return;
     const sel = e.target;
     if (sel.value === '__new') {
@@ -240,6 +260,10 @@ function openItem(it) {
     const b = e.target.closest('[data-svm]');
     if (!b) return;
     const a = b.dataset.svm;
+    if (a === 'next') {
+      m.close();
+      return openItem(next, list);
+    }
     if (a === 'download') {
       b.disabled = true;
       b.innerHTML = '<span class="spin"></span> Descargando…';

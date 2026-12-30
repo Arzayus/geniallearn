@@ -3,6 +3,7 @@ import { $, $$, esc, icon, uid, norm, debounce, extractUrls, youtubeId, isVideoU
 import * as S from './store.js';
 import { openModal, confirmModal, toast } from './ui.js';
 import { views, courseOptions, mini, kindOf, videoCard, pageRow } from './views.js';
+import { pendingSquare } from './cursitos.js';
 import { looksLikeQuestion, inlineAsk, mascot } from './geni.js';
 
 let app = { render() {}, route: () => ({}) };
@@ -838,6 +839,7 @@ function homeResultsHtml() {
       : '';
     return `<div class="sq-row">
       ${resume}
+      ${pendingSquare()}
       <section class="box sq sq-areas"><div class="sq-label">${icon('layers')} Áreas<span class="grow"></span><a class="link-btn" href="#/library">Ver</a></div><div class="box-scroll area-lines">${areaRows}</div></section>
     </div>`;
   }

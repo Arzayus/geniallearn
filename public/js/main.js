@@ -6,6 +6,7 @@ import { views } from './views.js';
 import * as F from './features.js';
 import { setGeniApp, mountGeni } from './geni.js';
 import { setSavedApp, savedView, mountSaved } from './saved.js';
+import { setCursitosApp, cursitosView, mountCursitos } from './cursitos.js';
 import { setStudioApp, mountStudio } from './studio.js';
 import { route, render, softRender, curItem, mountNucleo } from './nucleo.js';
 import { pollJobs, mountTranscripcion } from './transcripcion.js';
@@ -41,7 +42,9 @@ async function start() {
   setGeniApp({ render, route, curItem });
   setStudioApp({ curItem });
   setSavedApp({ render, softRender });
+  setCursitosApp({ render, softRender });
   views.saved = savedView;
+  views.cursitos = cursitosView;
   try {
     await S.loadSession();
     await S.loadLibs();
@@ -54,6 +57,7 @@ async function start() {
   mountGeni();
   mountStudio();
   mountSaved();
+  mountCursitos();
   if (S.canEdit()) {
     S.resumeMetaQueue();
     S.translatePending();

@@ -2,6 +2,7 @@
 import { esc, icon, fmtDur, fmtTime, fmtDate, relDate, md, hostOf, linkKind, isVideoUrl, youtubeId, extractUrls, urlKey, LS, RES_CATS, resCat, catInfo, embedUrl } from './util.js';
 import * as S from './store.js';
 import { savedCount } from './saved.js';
+import { cursitosCount } from './cursitos.js';
 
 export const ui = {
   expanded: new Set(LS.get('gl-expanded', [])),
@@ -180,6 +181,7 @@ export function sidebarHtml(r) {
     <a class="nav-item ${on(r.view === 'favorites')}" href="#/favorites">${icon('star')} Favoritos</a>
     <a class="nav-item ${on(r.view === 'recent')}" href="#/recent">${icon('clock')} Recientes</a>
     <a class="nav-item ${on(r.view === 'saved')}" href="#/saved">${icon('bookmark')} Guardados <span class="count">${savedCount() || ''}</span></a>
+    <a class="nav-item ${on(r.view === 'cursitos')}" href="#/cursitos">${icon('guide')} Cursitos <span class="count">${cursitosCount() || ''}</span></a>
     <a class="nav-item ${on(r.view === 'resources')}" href="#/resources">${icon('link')} Recursos</a>
     <div class="side-head">Áreas <button class="edit-only" data-action="new-area" title="Nueva área">${icon('plus')}</button></div>
     ${areas}

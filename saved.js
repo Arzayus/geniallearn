@@ -357,6 +357,7 @@ module.exports = function createSaved(ctx) {
   };
   const bgError = (e) => console.error('Guardados, en segundo plano:', e.message);
   const uid = () => crypto.randomBytes(6).toString('hex');
+  const cursitos = require('./cursitos')({ config, load, save, uid });
   // Temas propios de Guardados. La primera vez se arrancan con las áreas de la biblioteca + "Otros".
   const topicsOf = (lib) => {
     const d = load(lib);
@@ -564,8 +565,9 @@ module.exports = function createSaved(ctx) {
         const d = load(lib);
         ytBackfill(lib).catch(bgError);
         if (d.items.some((x) => x.status === 'pending')) pump().catch(bgError);
-        return send(res, 200, { items: d.items, topics: topicsOf(lib), pending: d.items.filter((x) => x.status === 'pending').length });
+        return send(res, 200, { items: d.items, topics: topicsOf(lib), cursitos: d.cursitos || [], pending: d.items.filter((x) => x.status === 'pending').length });
       }
+      if (route.startsWith('POST /api/saved/cursitos/')) return await cursitos.handle(req, res, route, lib, { send, readJSONBody });
       if (route === 'POST /api/saved/import') {
         const name = String(url.searchParams.get('name') || 'archivo');
         const found = parseUpload(name, await readRaw(req));
